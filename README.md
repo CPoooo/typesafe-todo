@@ -1,204 +1,70 @@
-# typesafe-todo-api
+# Typesafe Todo API
 
-![Tests](https://img.shields.io/badge/tests-48%20passed-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue) ![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue)
+A small REST API for todo lists, with accounts. Every user sees only their own todos, and a request with a bad body gets turned away before it reaches the database.
 
-A fully type-safe REST API for managing todos with JWT authentication. Built with Express, Drizzle ORM, and Zod.
-Have you ever felt THIS type safe before? 
-...and yes this readme is over the top for a todo rest API but lets face it I have to code something and you know those colored buttons above look cool
+It's written in TypeScript with Express, Drizzle, Zod and Postgres. Yes, it's a lot of care for a todo list. That was the point.
 
-## Stack
+![Five requests and the real answers: a todo created, one finished, a blank title refused, a bad id refused, and a request without a token refused](docs/images/requests.png)
 
-- **Runtime** — Node.js + Express
-- **Language** — TypeScript (strict mode)
-- **Database** — Neon (serverless Postgres) via Drizzle ORM
-- **Validation** — Zod
-- **Auth** — JWT + bcrypt
-- **Testing** — Vitest + Supertest
+## What's worth a look
 
----
+- **One schema, types everywhere.** The tables are defined once in [`src/db/schema.ts`](src/db/schema.ts), and Drizzle works out the types for every query from there.
+- **Every request body goes through Zod** before anything else happens. A title made of spaces is a 400, not a row in the database. ([`src/handlers/todoHandlers.ts`](src/handlers/todoHandlers.ts))
+- **Your todos are yours.** Every query filters by the user in the token, so asking for someone else's todo gives a 404 and doesn't even confirm that it exists.
+- **48 tests** cover the good paths and the bad ones: wrong passwords, missing tokens, bad ids, a database that falls over. They replace the database with a stand-in, so they need no setup and finish in about a second.
 
-## Getting Started
+## The routes
 
-### Prerequisites
+| Method | Route | What it does |
+| --- | --- | --- |
+| POST | `/auth/register` | Makes an account and returns a token |
+| POST | `/auth/login` | Returns a token |
+| POST | `/auth/signout` | Says goodbye. The client throws the token away |
+| GET | `/todos` | Lists your todos, newest first |
+| GET | `/todos/:id` | Gets one |
+| POST | `/todos` | Adds one: `{"title": "Buy milk"}` |
+| PATCH | `/todos/:id` | Changes the `title`, `completed`, or both |
+| DELETE | `/todos/:id` | Deletes one |
 
-- Node.js ≥ 18
-- A [Neon](https://neon.tech) account with a Postgres database ready (or if you know what you are doing Docker and Postgres or any serverless db provider of your choice)
+Every `/todos` route needs an `Authorization: Bearer <token>` header. `GET /todos` also takes `?completed=true` or `false`, and `?sort=createdAt` for oldest first.
 
-### Installation
+## Try the tests
 
-```bash
-git clone https://github.com/CPoooo/typesafe-todo-api
-cd typesafe-todo-api
-npm i
-```
-
-### Environment Variables
-
-Copy `.env.example` to `.env` generate a secret key and fill in your values:
+You need Node 20 or newer. No database, no settings:
 
 ```bash
-cp .env.example .env
+git clone https://github.com/CPoooo/typesafe-todo.git
+cd typesafe-todo
+npm install
+npm test
 ```
 
-For generating the secret key:
+## Run the server
+
+You need a free [Neon](https://neon.com) database. The code talks to Neon over HTTP, so a plain local Postgres won't work without changing [`src/db/db.ts`](src/db/db.ts).
 
 ```bash
-openssl rand -hex 64
+cp .env.example .env     # then fill in DATABASE_URL and SECRET_KEY
+npx drizzle-kit push     # creates the tables
+npm run dev              # http://localhost:3000
 ```
 
-Paste the generated value into `SECRET_KEY`.
+`openssl rand -hex 64` makes a good `SECRET_KEY`.
 
-| Variable       | Description                                    |
-| -------------- | ---------------------------------------------- |
-| `DATABASE_URL` | Your Neon Postgres connection string           |
-| `PORT`         | Port to run the server on (defaults to `3000`) |
-| `SECRET_KEY`   | Secret used to sign and verify JWT tokens      |
-
-### Database Setup
-
-Push the schema to your DB:
+Then say hello:
 
 ```bash
-npm run db:push
+curl -X POST http://localhost:3000/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email": "sam@example.com", "name": "Sam", "password": "correct-horse"}'
 ```
 
-### Run
+## What I'd do next
 
-```bash
-npm run dev
-```
-
-### Test
-
-```bash
-npm run test
-```
-
----
-
-## API Reference
-
-All `/todos` routes require an `Authorization: Bearer <token>` header.
-
-### Auth
-
-| Method | Route            | Auth | Description             |
-| ------ | ---------------- | ---- | ----------------------- |
-| POST   | `/auth/register` | No   | Register a new user     |
-| POST   | `/auth/login`    | No   | Login and receive a JWT |
-| POST   | `/auth/signout`  | No   | Stateless signout       |
-
-### Todos
-
-| Method | Route        | Auth | Description                        |
-| ------ | ------------ | ---- | ---------------------------------- |
-| GET    | `/todos`     | Yes  | Get all todos for the current user |
-| GET    | `/todos/:id` | Yes  | Get a single todo by ID            |
-| POST   | `/todos`     | Yes  | Create a new todo                  |
-| PATCH  | `/todos/:id` | Yes  | Update a todo's title or status    |
-| DELETE | `/todos/:id` | Yes  | Delete a todo                      |
-
-#### Query Params — `GET /todos`
-
-| Param       | Type              | Description                                          |
-| ----------- | ----------------- | ---------------------------------------------------- |
-| `completed` | `true` \| `false` | Filter by completion status                          |
-| `sort`      | `createdAt`       | Sort ascending by created date (default: descending) |
-
----
-
-## Examples
-I can upload the postman collection as well if someone REALLY wants it 
-
-### Register
-
-```bash
-POST /auth/register
-Content-Type: application/json
-
-{
-  "email": "cameron@example.com",
-  "name": "Cameron",
-  "password": "password123"
-}
-```
-
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-### Login
-
-```bash
-POST /auth/login
-Content-Type: application/json
-
-{
-  "email": "cameron@example.com",
-  "password": "password123"
-}
-```
-
-```json
-{
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-}
-```
-
-### Create a Todo
-
-```bash
-POST /todos
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "title": "Buy milk"
-}
-```
-
-```json
-{
-  "todo": {
-    "id": 1,
-    "userId": 1,
-    "title": "Buy milk",
-    "completed": false,
-    "createdAt": "2025-06-01T00:00:00.000Z"
-  }
-}
-```
-
-### Update a Todo
-
-```bash
-PATCH /todos/1
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "completed": true
-}
-```
-
-```json
-{
-  "todo": {
-    "id": 1,
-    "userId": 1,
-    "title": "Buy milk",
-    "completed": true,
-    "createdAt": "2025-06-01T00:00:00.000Z"
-  }
-}
-```
-
----
+- Make tokens expire. Right now one works until the secret changes.
+- Set a minimum password length.
+- Run the tests on GitHub for every change.
 
 ## License
 
 MIT
-
-As if I need a license for this but hey! Its the MIT one take it and do something cool with this
